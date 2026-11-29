@@ -1,0 +1,1623 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MuSimA - Multi-Modal Simulator for ABAC Systems</title>
+    <link rel="stylesheet" href="/static/style.css">
+    <script src="https://cdn.jsdelivr.net/npm/monaco-editor@0.45.0/min/vs/loader.js"></script>
+    <script src="https://www.google.com/recaptcha/api.js?onload=onRecaptchaLoad&render=explicit" async defer></script>
+    <script>
+        // Configure Monaco Editor paths after loader is loaded
+        require.config({ paths: { vs: 'https://cdn.jsdelivr.net/npm/monaco-editor@0.45.0/min/vs' } });
+    </script>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>MuSimA</h1>
+            <p class="subtitle">A Multi-Modal Simulator for ABAC Systems</p>
+        </div>
+        
+        <div id="toast-container" class="toast-container" role="region" aria-live="polite" aria-label="Notifications"></div>
+
+        <!-- Tabs -->
+        <div class="tabs">
+            <button class="tab-btn active" data-tab="editor">Standard Input</button>
+            <button class="tab-btn" data-tab="multimodal">Multimodal Input</button>
+            <button class="tab-btn" data-tab="log-gen" id="log-gen-tab-btn" disabled title="Available after a simulation completes">Generate Logs</button>
+            <button class="tab-btn tab-btn-help" data-tab="help">Help &amp; Guide</button>
+        </div>
+        
+        <!-- Single inner scroll context: tabs + shared output blocks -->
+        <div class="content-scroll">
+
+        <!-- Standard Input (Editor) Tab -->
+        <div id="editor-tab" class="tab-content active">
+            <div class="input-collapsed-bar" id="editor-collapsed-bar" style="display: none;">
+                <span class="collapsed-bar-label"><span class="collapsed-check">✓</span> Configuration submitted</span>
+                <button type="button" class="btn btn-secondary edit-config-btn">Edit configuration</button>
+            </div>
+            <div class="editor-wrapper">
+                <div class="editor-header">
+                    <input type="file" id="editor-file-upload" accept=".json" style="display: none;">
+                    <button type="button" id="upload-json-btn" class="btn btn-secondary">Upload JSON</button>
+                    <button type="button" id="load-example-btn" class="btn btn-secondary">Load Example</button>
+                    <button type="button" id="view-schema-btn" class="btn btn-secondary">View Schema</button>
+                </div>
+                <p class="form-hint editor-hint">
+                    Required fields: <code>subject_size</code>, <code>object_size</code>,
+                    <code>environment_size</code>, <code>permit_rules_count</code>, <code>deny_rules_count</code>.
+                    Attribute value arrays accept a plain number or a <code>[count, stars]</code> pair.
+                    New here? <a href="#" class="hint-link" data-goto-tab="help">See Help &amp; Guide</a>.
+                </p>
+                <div id="json-editor" class="json-editor-container"></div>
+                <div class="editor-footer">
+                    <div id="json-error" class="json-error" style="display: none;"></div>
+                </div>
+                <div id="recaptcha-json" style="margin: 20px 0;"></div>
+                
+                <div class="button-group">
+                    <button type="button" id="submit-json-btn" class="btn btn-primary">
+                        <span class="btn-text">Generate Simulation</span>
+                        <span class="btn-loader" style="display: none;">
+                            <span class="spinner"></span>
+                            Processing...
+                        </span>
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Multimodal Input Tab -->
+        <div id="multimodal-tab" class="tab-content">
+            <div class="input-collapsed-bar" id="multimodal-collapsed-bar" style="display: none;">
+                <span class="collapsed-bar-label"><span class="collapsed-check">✓</span> Configuration submitted</span>
+                <button type="button" class="btn btn-secondary edit-config-btn">Edit configuration</button>
+            </div>
+            <form id="multimodal-form" action="/upload-multimodal" method="post" enctype="multipart/form-data">
+                <p class="section-description">
+                    Sketch each attribute's value distribution by hand, then let MuSimA read the curves and build
+                    the full configuration for you. Provide a ZIP of the sketches plus a minimal JSON config.
+                    <a href="#" class="hint-link" data-goto-tab="help">See Help &amp; Guide</a>.
+                </p>
+
+                <div class="form-group">
+                    <label class="form-label">1. Configuration (Minimal JSON)</label>
+                    <p class="form-hint">
+                        Only the five required fields are needed: <code>subject_size</code>,
+                        <code>object_size</code>, <code>environment_size</code>, <code>permit_rules_count</code>,
+                        <code>deny_rules_count</code>. Attribute counts, values, and distributions are inferred
+                        from your sketches. Use <strong>Load Example</strong> for a starting point.
+                    </p>
+                    <div class="editor-wrapper">
+                        <div class="editor-header">
+                            <input type="file" id="min-json-file-upload" accept=".json" style="display: none;">
+                            <button type="button" id="min-json-upload-btn" class="btn btn-secondary">Upload JSON</button>
+                            <button type="button" id="min-json-load-example-btn" class="btn btn-secondary">Load Example</button>
+                    </div>
+                        <div id="min-json-editor" class="json-editor-container"></div>
+                        <div class="editor-footer">
+                            <div id="min-json-error" class="json-error" style="display: none;"></div>
+                </div>
+                </div>
+            </div>
+
+                <div class="form-group">
+                    <label class="form-label">2. Distribution Images (ZIP)</label>
+                    <p class="form-hint">
+                        One <strong>PNG</strong> or <strong>JPG</strong> sketch per attribute, named by type and
+                        index: <code>SA-1</code>, <code>SA-2</code>, … (subjects), <code>OA-1</code>, … (objects),
+                        <code>EA-1</code>, … (environment). Draw each curve clearly — a peaked hump (Normal),
+                        a right-skewed shape (Poisson), or a flat line (Uniform).
+                    </p>
+                    <div class="file-input-wrapper" id="zip-wrapper">
+                        <label for="zip-input" class="file-label">
+                            <svg class="upload-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                                <polyline points="17 8 12 3 7 8"></polyline>
+                                <line x1="12" y1="3" x2="12" y2="15"></line>
+                            </svg>
+                            <span id="zip-name" class="file-name">Choose a ZIP file</span>
+                            <input type="file" id="zip-input" name="zip_file" accept=".zip" required>
+                        </label>
+                    </div>
+                </div>
+
+                <div id="recaptcha-multimodal" style="margin: 20px 0;"></div>
+
+                <div class="button-group">
+                    <button type="submit" id="submit-multimodal-btn" class="btn btn-primary">
+                        <span class="btn-text">Process Multimodal Input</span>
+                        <span class="btn-loader" style="display: none;">
+                            <span class="spinner"></span>
+                            Processing...
+                        </span>
+                    </button>
+                </div>
+            </form>
+        </div>
+        
+        <div id="progress-container" class="progress-container" style="display: none;">
+            <div class="progress-steps">
+                <div class="step" id="step-upload">
+                    <div class="step-icon">1</div>
+                    <div class="step-label">Uploading</div>
+                </div>
+                <div class="step" id="step-process">
+                    <div class="step-icon">2</div>
+                    <div class="step-label">Processing</div>
+                </div>
+                <div class="step" id="step-generate">
+                    <div class="step-icon">3</div>
+                    <div class="step-label">Generating</div>
+                </div>
+                <div class="step" id="step-complete">
+                    <div class="step-icon">✓</div>
+                    <div class="step-label">Complete</div>
+                </div>
+            </div>
+        </div>
+        
+         <div id="download-container" class="download-container" style="display: none;">
+            <div class="download-section">
+                <h3 class="section-title">📥 Download Outputs</h3>
+                <a href="#" id="download-bundle-link" class="btn btn-success" download>
+                    <svg class="download-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                        <polyline points="7 10 12 15 17 10"></polyline>
+                        <line x1="12" y1="15" x2="12" y2="3"></line>
+                    </svg>
+                    Download Outputs Bundle
+                </a>
+                <ul class="output-legend">
+                    <li><code>output.json</code> — full ABAC system: subjects/objects/environments (S/O/E),
+                        their attributes &amp; values, per-entity assignments, and the generated policy rules.</li>
+                    <li><code>ACM.txt</code> — Access Control Matrix as 0/1 over Subjects × Objects × Environments
+                        (1 = allowed).</li>
+                    <li><code>access_data.txt</code> — flattened access records (attribute columns + decision),
+                        ready for ML.</li>
+                    <li><code>distribution_attestations/plots/</code> — expected vs. actual attribute
+                        distributions.</li>
+                    <li><code>distribution_attestations/comparisons/</code> — sketch vs. realized plots
+                        (multimodal runs only).</li>
+                    <li><code>README.txt</code> — this same reference, included in the bundle.</li>
+                </ul>
+            </div>
+        </div>
+
+        <!-- Log Generator Tab -->
+        <div id="log-gen-tab" class="tab-content">
+            <div class="log-generator-container">
+                <p class="section-description">
+                    Create synthetic access logs by sampling the completed simulation's Access Control Matrix (ACM).
+                    Logs download as CSV with columns: subject, object, environment, access (permit/deny).
+                </p>
+
+                <div id="log-gen-empty-state" class="empty-state">
+                    Run a simulation first (Standard or Multimodal Input). Once it completes, log generation
+                    unlocks here automatically.
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label" for="num-logs">Number of Logs to Generate</label>
+                    <p class="form-hint">How many access records to sample. Range: 1 to 1,000,000.</p>
+                    <input 
+                        type="number" 
+                        id="num-logs" 
+                        name="num_logs" 
+                        value="1000"
+                        min="1"
+                        max="1000000"
+                        class="form-input"
+                        placeholder="e.g., 1000"
+                        disabled
+                    >
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label" for="allow-percentage">Allow Percentage (%)</label>
+                    <p class="form-hint">Share of generated rows that should be permit (allow). Range: 0 to 99.9.</p>
+                    <input
+                        type="number" 
+                        id="allow-percentage" 
+                        name="allow_percentage" 
+                        value="50"
+                        min="0"
+                        max="99.9"
+                        step="0.1"
+                        class="form-input"
+                        placeholder="e.g., 50"
+                        disabled
+                    >
+                </div>
+
+                <div class="form-group">
+                    <button id="generate-logs-btn" class="btn btn-primary" disabled>
+                        <span class="btn-text">Generate Logs (CSV)</span>
+                        <span class="btn-loader" style="display: none;">
+                            <span class="spinner"></span>
+                            Generating...
+                        </span>
+                    </button>
+                </div>
+
+            </div>
+        </div>
+
+        <!-- Help & Guide Tab -->
+        <div id="help-tab" class="tab-content">
+            <div class="help-content">
+                <p class="section-description">
+                    MuSimA generates synthetic <strong>ABAC</strong> datasets — subjects, objects, environments,
+                    their attributes, a set of permit/deny policy rules, and the resulting Access Control Matrix —
+                    plus optional synthetic access logs. Pick a workflow below.
+                </p>
+
+                <details open>
+                    <summary>Workflow A — Standard Input (JSON)</summary>
+                    <div class="help-body">
+                        <ol>
+                            <li>Open the <strong>Standard Input</strong> tab and click <strong>Load Example</strong>
+                                (or <strong>Upload JSON</strong>) to start from a valid config.</li>
+                            <li>Edit the JSON in the editor. Use <strong>View Schema</strong> for the field reference.</li>
+                            <li>Complete the reCAPTCHA and click <strong>Generate Simulation</strong>.</li>
+                            <li>When processing finishes, use <strong>Download Outputs Bundle</strong>.</li>
+                        </ol>
+                    </div>
+                </details>
+
+                <details>
+                    <summary>Workflow B — Multimodal Input (hand-drawn sketches)</summary>
+                    <div class="help-body">
+                        <ol>
+                            <li>Sketch one distribution per attribute and save each as a PNG/JPG named
+                                <code>SA-1</code>, <code>SA-2</code>, … (subjects), <code>OA-1</code>, … (objects),
+                                <code>EA-1</code>, … (environment). Zip them together.</li>
+                            <li>In the <strong>Multimodal Input</strong> tab, provide a minimal JSON config — only the
+                                five required fields below — and select your ZIP.</li>
+                            <li>Click <strong>Process Multimodal Input</strong>. MuSimA reads the sketches, infers the
+                                attribute counts/values/distributions, then runs the standard pipeline.</li>
+                            <li>The bundle additionally includes side-by-side sketch-vs-realized comparison images.</li>
+                        </ol>
+                    </div>
+                </details>
+
+                <details>
+                    <summary>Input field reference</summary>
+                    <div class="help-body">
+                        <table class="help-table">
+                            <thead><tr><th>Field</th><th>Meaning</th></tr></thead>
+                            <tbody>
+                                <tr><td><code>subject_size</code>, <code>object_size</code>,
+                                    <code>environment_size</code></td>
+                                    <td><strong>Required.</strong> Number of distinct subjects / objects /
+                                    environments.</td></tr>
+                                <tr><td><code>permit_rules_count</code>, <code>deny_rules_count</code></td>
+                                    <td><strong>Required.</strong> How many access-granting (permit) and
+                                    access-blocking (deny) policy rules to generate.</td></tr>
+                                <tr><td><code>subject_attributes_count</code> (and object/environment)</td>
+                                    <td>Number of attributes per entity type.</td></tr>
+                                <tr><td><code>subject_attributes_values</code> (and object/environment)</td>
+                                    <td>One entry per attribute: a number = how many possible values, or a
+                                    <code>[count, stars]</code> pair to also add wildcards.</td></tr>
+                                <tr><td><code>global_stars</code></td>
+                                    <td>Default wildcard count applied to plain-number attribute entries.</td></tr>
+                                <tr><td><code>subject_distributions</code> (and object/environment)</td>
+                                    <td>One entry per attribute: <code>"N"</code> Normal (<code>mean</code>,
+                                    <code>variance</code>), <code>"P"</code> Poisson (<code>lambda</code>), or
+                                    <code>"U"</code> Uniform.</td></tr>
+                                <tr><td><code>seed</code>, <code>sampling_config</code>, <code>correlations</code></td>
+                                    <td>Optional / advanced: reproducibility, calibration tolerances, and
+                                    attribute correlation targets.</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </details>
+
+                <details>
+                    <summary>Wildcard stars — the <code>[count, stars]</code> format</summary>
+                    <div class="help-body">
+                        <p>In any attribute-values array, an entry can be a plain number (<code>5</code> = five
+                        concrete values) or a pair (<code>[5, 2]</code> = five values plus two wildcard
+                        <code>*</code> slots). Wildcards make a rule match any value for that attribute, so a higher
+                        star count yields broader, less specific rules. <code>[4, 0]</code> disables wildcards for
+                        that attribute.</p>
+                    </div>
+                </details>
+
+                <details>
+                    <summary>Understanding the output bundle</summary>
+                    <div class="help-body">
+                        <ul class="output-legend">
+                            <li><code>output.json</code> — full ABAC system: S/O/E identifiers, attribute names &amp;
+                                possible values, per-entity assignments, and the generated rules.</li>
+                            <li><code>ACM.txt</code> — Access Control Matrix as 0/1 over
+                                Subjects × Objects × Environments (1 = allowed).</li>
+                            <li><code>access_data.txt</code> — flattened access records (attribute columns +
+                                decision), ready for ML.</li>
+                            <li><code>distribution_attestations/plots/</code> — expected vs. actual attribute
+                                distributions.</li>
+                            <li><code>distribution_attestations/comparisons/</code> — sketch vs. realized plots
+                                (multimodal runs only).</li>
+                        </ul>
+                    </div>
+                </details>
+
+                <details>
+                    <summary>Generating access logs</summary>
+                    <div class="help-body">
+                        <p>After a simulation completes, the <strong>Generate Logs</strong> tab unlocks. Choose how
+                        many records to sample and the percentage that should be permit, then download the result as
+                        CSV. Logs are sampled from the completed run's Access Control Matrix.</p>
+                    </div>
+                </details>
+            </div>
+        </div>
+        </div><!-- /.content-scroll -->
+    </div>
+
+    <!-- Schema Modal -->
+    <div id="schema-modal" class="modal-overlay">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2 class="schema-title" style="margin: 0;">JSON Schema / Format <span class="esc-hint">(press Esc to close)</span></h2>
+                <button class="close-modal" id="close-schema-modal">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <line x1="18" y1="6" x2="6" y2="18"></line>
+                        <line x1="6" y1="6" x2="18" y2="18"></line>
+                    </svg>
+                </button>
+                </div>
+            <div class="modal-body">
+                <div class="schema-wrapper">
+                    <p class="schema-subtitle">
+                        Use this format for standard input. The example below is loaded from the server.
+                    </p>
+
+                    <div class="schema-section">
+                        <div class="schema-section-title">Required top-level fields</div>
+                        <ul class="schema-list">
+                            <li><code>subject_size</code>, <code>object_size</code>, <code>environment_size</code> (number) — how many distinct subjects / objects / environments exist.</li>
+                            <li><code>permit_rules_count</code>, <code>deny_rules_count</code> (number) — how many access-granting and access-blocking policy rules to generate.</li>
+                        </ul>
+        </div>
+
+                    <div class="schema-section">
+                        <div class="schema-section-title">Attribute fields (per entity type)</div>
+                        <ul class="schema-list">
+                            <li><code>subject_attributes_count</code> / <code>object_…</code> / <code>environment_…</code> (number) — how many attributes that entity type has.</li>
+                            <li><code>subject_attributes_values</code> / … (array, one entry per attribute) — a number = count of possible values, or a <code>[count, stars]</code> pair to also add wildcards.</li>
+                            <li><code>global_stars</code> (optional number) — default wildcard count applied to plain-number entries.</li>
+                            <li><code>subject_distributions</code> / … (array, one entry per attribute) — see below.</li>
+                        </ul>
+                    </div>
+
+                    <div class="schema-section">
+                        <div class="schema-section-title">Distributions format</div>
+                        <div class="schema-note">
+                            Each entry has a <code>distribution</code> code: <code>"N"</code> Normal
+                            (optional <code>mean</code>, <code>variance</code>), <code>"P"</code> Poisson
+                            (optional <code>lambda</code>), or <code>"U"</code> Uniform (no parameters). This
+                            controls how often each attribute value is assigned across entities.
+                        </div>
+                    </div>
+                    <div class="schema-section">
+                        <div class="schema-section-title">Star (wildcard) format</div>
+                        <div class="schema-note">
+                            In attribute value arrays, use a single number like <code>5</code> (five concrete
+                            values) or a pair like <code>[5, 2]</code> where the second value is the wildcard star
+                            count. Wildcards (<code>*</code>) let a rule match any value for that attribute, so more
+                            stars produce broader, less specific rules.
+                        </div>
+                    </div>
+                    <div class="schema-section">
+                        <div class="schema-section-title">Optional / advanced</div>
+                        <div class="schema-note">
+                            <code>seed</code> (reproducible runs), <code>sampling_config</code> (calibration
+                            tolerances), and <code>correlations</code> (target relationships between attributes)
+                            are all optional.
+                        </div>
+                    </div>
+    
+                    <div class="schema-section">
+                        <div class="schema-section-title">Example JSON</div>
+                        <pre id="schema-example" class="schema-pre">Loading example…</pre>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <script>
+        // Get reCAPTCHA site key from server
+        let recaptchaSiteKey = '';
+        let recaptchaWidgetIds = {
+            json: null,
+            multimodal: null
+        };
+        // Callback when reCAPTCHA script loads
+        window.onRecaptchaLoad = function() {
+            // Fetch site key and render widgets
+            fetch('/recaptcha-site-key')
+                .then(response => {
+                    if (!response.ok) {
+                        throw new Error(`HTTP error! status: ${response.status}`);
+                    }
+                    return response.json();
+                })
+                .then(data => {
+                    if (data.site_key && data.site_key.trim() !== '') {
+                        recaptchaSiteKey = data.site_key;
+                        // Render reCAPTCHA widgets and store widget IDs
+                        const recaptchaJson = document.getElementById('recaptcha-json');
+                        const recaptchaMultimodal = document.getElementById('recaptcha-multimodal');
+                        
+                        if (recaptchaJson && recaptchaWidgetIds.json === null) {
+                            try {
+                                recaptchaWidgetIds.json = grecaptcha.render('recaptcha-json', {
+                                    'sitekey': recaptchaSiteKey
+                                });
+                            } catch (error) {
+                                // Silently handle rendering errors
+                            }
+                        }
+
+                        if (recaptchaMultimodal && recaptchaWidgetIds.multimodal === null) {
+                            try {
+                                recaptchaWidgetIds.multimodal = grecaptcha.render('recaptcha-multimodal', {
+                                    'sitekey': recaptchaSiteKey
+                                });
+                            } catch (error) {
+                                // Silently handle rendering errors
+                            }
+                        }
+                    } else {
+                        // Hide reCAPTCHA containers if no site key
+                        const recaptchaJson = document.getElementById('recaptcha-json');
+                        const recaptchaMultimodal = document.getElementById('recaptcha-multimodal');
+                        if (recaptchaJson) recaptchaJson.style.display = 'none';
+                        if (recaptchaMultimodal) recaptchaMultimodal.style.display = 'none';
+                    }
+                })
+                .catch(error => {
+                    // Hide reCAPTCHA containers on error
+                    const recaptchaJson = document.getElementById('recaptcha-json');
+                    const recaptchaMultimodal = document.getElementById('recaptcha-multimodal');
+                    if (recaptchaJson) recaptchaJson.style.display = 'none';
+                    if (recaptchaMultimodal) recaptchaMultimodal.style.display = 'none';
+                });
+        };
+        
+        // Fallback initialization in case callback doesn't fire
+        let recaptchaInitAttempts = 0;
+        const MAX_RECAPTCHA_INIT_ATTEMPTS = 50; // 5 seconds max wait
+        
+        function initializeRecaptcha() {
+            recaptchaInitAttempts++;
+            
+            if (recaptchaInitAttempts > MAX_RECAPTCHA_INIT_ATTEMPTS) {
+                return;
+            }
+            
+            if (typeof grecaptcha !== 'undefined' && typeof window.onRecaptchaLoad === 'function') {
+                // Script is loaded, trigger callback manually
+                window.onRecaptchaLoad();
+                return;
+            }
+            
+            // Wait for reCAPTCHA script to load
+            setTimeout(initializeRecaptcha, 100);
+        }
+        
+        // Initialize reCAPTCHA when DOM is ready
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', initializeRecaptcha);
+        } else {
+            initializeRecaptcha();
+        }
+        
+        // Helper functions for JSON error display
+        function showJsonError(message) {
+            const jsonError = document.getElementById('json-error');
+            if (jsonError) {
+                jsonError.textContent = message;
+                jsonError.style.display = 'block';
+            }
+        }
+        
+        function hideJsonError() {
+            const jsonError = document.getElementById('json-error');
+            if (jsonError) {
+                jsonError.style.display = 'none';
+            }
+        }
+        
+        function showMinJsonError(message) {
+            const minJsonError = document.getElementById('min-json-error');
+            if (minJsonError) {
+                minJsonError.textContent = message;
+                minJsonError.style.display = 'block';
+            }
+        }
+
+        function hideMinJsonError() {
+            const minJsonError = document.getElementById('min-json-error');
+            if (minJsonError) {
+                minJsonError.style.display = 'none';
+            }
+        }
+        
+        // Tab switching
+        const tabButtons = document.querySelectorAll('.tab-btn');
+        const tabContents = document.querySelectorAll('.tab-content');
+        
+        tabButtons.forEach(button => {
+            button.addEventListener('click', () => {
+                const targetTab = button.getAttribute('data-tab');
+                
+                // Update active tab button
+                tabButtons.forEach(btn => btn.classList.remove('active'));
+                button.classList.add('active');
+                
+                // Update active tab content
+                tabContents.forEach(content => content.classList.remove('active'));
+                document.getElementById(`${targetTab}-tab`).classList.add('active');
+                
+                // Layout editors when tab becomes visible
+                if (targetTab === 'multimodal' && minMonacoEditor) {
+                    setTimeout(() => minMonacoEditor.layout(), 10);
+                }
+                if (targetTab === 'editor' && monacoEditor) {
+                    setTimeout(() => monacoEditor.layout(), 10);
+                }
+
+                // The shared progress/download blocks belong to the input flows —
+                // hide them under Help/Generate-Logs and restore on input tabs.
+                updateOutputsVisibilityForTab(targetTab);
+
+                // Hide message when switching tabs
+                hideMessage();
+            });
+        });
+
+        // Inline "See Help" / cross-tab links
+        document.querySelectorAll('.hint-link[data-goto-tab]').forEach(link => {
+            link.addEventListener('click', (e) => {
+                e.preventDefault();
+                const target = link.getAttribute('data-goto-tab');
+                const btn = document.querySelector(`.tab-btn[data-tab="${target}"]`);
+                if (btn && !btn.disabled) {
+                    btn.click();
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                }
+            });
+        });
+        
+        // Monaco Editor initialization
+        let monacoEditor = null;
+        let minMonacoEditor = null;
+        const editorContainer = document.getElementById('json-editor');
+        const minEditorContainer = document.getElementById('min-json-editor');
+        
+        // Initialize Monaco Editor
+        function initializeMonacoEditor() {
+            if (typeof require === 'undefined') {
+                // Retry after a short delay if require is not yet available
+                setTimeout(initializeMonacoEditor, 100);
+                return;
+            }
+            
+            require(['vs/editor/editor.main'], function () {
+                // Enable schema request for external $schema references
+                monaco.languages.json.jsonDefaults.setDiagnosticsOptions({
+                    validate: true,
+                    allowComments: false,
+                    enableSchemaRequest: true
+                });
+
+                if (editorContainer) {
+                monacoEditor = monaco.editor.create(editorContainer, {
+                    value: '',
+                    language: 'json',
+                    theme: 'vs',
+                    automaticLayout: true,
+                    minimap: { enabled: false },
+                    scrollBeyondLastLine: false,
+                    fontSize: 14,
+                    lineNumbers: 'on',
+                    roundedSelection: false,
+                    formatOnPaste: true,
+                    formatOnType: true,
+                    wordWrap: 'on',
+                    tabSize: 4,
+                    insertSpaces: true,
+                        detectIndentation: false,
+                        scrollbar: {
+                            alwaysConsumeMouseWheel: false
+                        }
+                });
+                
+                // Validate JSON on content change
+                monacoEditor.onDidChangeModelContent(() => {
+                    const jsonText = monacoEditor.getValue().trim();
+                    if (jsonText) {
+                        try {
+                            JSON.parse(jsonText);
+                            hideJsonError();
+                            // Clear Monaco markers
+                            monaco.editor.setModelMarkers(monacoEditor.getModel(), 'json', []);
+                        } catch (error) {
+                            // Monaco will show errors in the editor itself
+                        }
+                    } else {
+                        hideJsonError();
+                    }
+                });
+                }
+
+                if (minEditorContainer) {
+                    minMonacoEditor = monaco.editor.create(minEditorContainer, {
+                        value: '',
+                        language: 'json',
+                        theme: 'vs',
+                        automaticLayout: true,
+                        minimap: { enabled: false },
+                        scrollBeyondLastLine: false,
+                        fontSize: 14,
+                        lineNumbers: 'on',
+                        roundedSelection: false,
+                        formatOnPaste: true,
+                        formatOnType: true,
+                        wordWrap: 'on',
+                        tabSize: 4,
+                        insertSpaces: true,
+                        detectIndentation: false,
+                        scrollbar: {
+                            alwaysConsumeMouseWheel: false
+                        }
+                    });
+
+                    // Validate JSON on content change
+                    minMonacoEditor.onDidChangeModelContent(() => {
+                        const jsonText = minMonacoEditor.getValue().trim();
+                        if (jsonText) {
+                            try {
+                                JSON.parse(jsonText);
+                                hideMinJsonError();
+                                // Clear Monaco markers
+                                monaco.editor.setModelMarkers(minMonacoEditor.getModel(), 'json', []);
+                            } catch (error) {
+                                // Monaco will show errors in the editor itself
+                            }
+                        } else {
+                            hideMinJsonError();
+                        }
+                    });
+                }
+            });
+        }
+        
+        // Start initialization when DOM is ready
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', initializeMonacoEditor);
+        } else {
+            initializeMonacoEditor();
+        }
+        
+        // JSON Editor elements
+        const loadExampleBtn = document.getElementById('load-example-btn');
+        const uploadJsonBtn = document.getElementById('upload-json-btn');
+        const editorFileUpload = document.getElementById('editor-file-upload');
+        const viewSchemaBtn = document.getElementById('view-schema-btn');
+        const submitJsonBtn = document.getElementById('submit-json-btn');
+        const jsonError = document.getElementById('json-error');
+        const submitJsonBtnText = submitJsonBtn.querySelector('.btn-text');
+        const submitJsonBtnLoader = submitJsonBtn.querySelector('.btn-loader');
+        const toastContainer = document.getElementById('toast-container');
+        const progressContainer = document.getElementById('progress-container');
+        const downloadContainer = document.getElementById('download-container');
+        
+        // Load example JSON
+        loadExampleBtn.addEventListener('click', async () => {
+            if (!monacoEditor) {
+                showMessage('Editor is still loading. Please wait...', 'warning');
+                return;
+            }
+            try {
+                const response = await fetch('/example');
+                if (!response.ok) {
+                    throw new Error('Failed to load example');
+                }
+                const formattedJson = await response.text();
+                monacoEditor.setValue(formattedJson);
+                setTimeout(() => {
+                    monacoEditor.getAction('editor.action.formatDocument').run().catch(() => {});
+                }, 100);
+                hideJsonError();
+                showMessage('Example JSON loaded', 'success');
+            } catch (error) {
+                showMessage('Failed to load example JSON: ' + error.message, 'error');
+            }
+        });
+        
+        // Upload JSON into Editor
+        uploadJsonBtn.addEventListener('click', () => {
+            editorFileUpload.click();
+        });
+
+        editorFileUpload.addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                const content = e.target.result;
+                if (monacoEditor) {
+                    monacoEditor.setValue(content);
+                    // Attempt to format
+                    setTimeout(() => {
+                        monacoEditor.getAction('editor.action.formatDocument').run().catch(() => {});
+                    }, 100);
+                    hideJsonError();
+                    showMessage('File loaded into editor', 'success');
+                }
+            };
+            reader.onerror = function() {
+                showMessage('Error reading file', 'error');
+            };
+            reader.readAsText(file);
+            
+            // Reset input so same file can be selected again
+            editorFileUpload.value = '';
+        });
+
+        // Schema Modal
+        const schemaModal = document.getElementById('schema-modal');
+        const closeSchemaModal = document.getElementById('close-schema-modal');
+
+        viewSchemaBtn.addEventListener('click', () => {
+            schemaModal.style.display = 'flex';
+            setTimeout(() => {
+                schemaModal.classList.add('show');
+            }, 10);
+        });
+
+        function closeModal() {
+            schemaModal.classList.remove('show');
+            setTimeout(() => {
+                schemaModal.style.display = 'none';
+            }, 300);
+        }
+
+        closeSchemaModal.addEventListener('click', closeModal);
+        schemaModal.addEventListener('click', (e) => {
+            if (e.target === schemaModal) {
+                closeModal();
+            }
+        });
+        // Close schema modal on Escape
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape' && schemaModal.classList.contains('show')) {
+                closeModal();
+            }
+        });
+
+        // Load Schema content
+        const schemaExampleEl = document.getElementById('schema-example');
+        if (schemaExampleEl) {
+            fetch('/example')
+                .then(r => {
+                    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+                    return r.text();
+                })
+                .then(text => {
+                    schemaExampleEl.textContent = text;
+                })
+                .catch(err => {
+                    schemaExampleEl.textContent = 'Failed to load example: ' + err.message;
+                });
+        }
+        
+        // Submit JSON from editor
+        submitJsonBtn.addEventListener('click', async () => {
+            if (!monacoEditor) {
+                showMessage('Editor is still loading. Please wait...', 'warning');
+                return;
+            }
+            const jsonText = monacoEditor.getValue().trim();
+            
+            if (!jsonText) {
+                showMessage('Please enter JSON or load an example', 'warning');
+                    return;
+                }
+
+            // Validate JSON
+            let jsonData;
+            try {
+                jsonData = JSON.parse(jsonText);
+            } catch (error) {
+                showJsonError('Invalid JSON: ' + error.message);
+                showMessage('Invalid JSON format. Please check your syntax.', 'warning');
+                return;
+            }
+            
+            // Verify reCAPTCHA
+            if (typeof grecaptcha === 'undefined') {
+                showMessage('reCAPTCHA is not loaded. Please refresh the page.', 'error');
+                return;
+            }
+            const recaptchaWidgetId = recaptchaWidgetIds.json;
+            const recaptchaResponse = recaptchaWidgetId !== null 
+                ? grecaptcha.getResponse(recaptchaWidgetId) 
+                : grecaptcha.getResponse();
+            if (!recaptchaResponse) {
+                showMessage('Please complete the reCAPTCHA verification', 'warning');
+                return;
+            }
+            
+            // Reset UI
+            lastSubmittedInput = 'editor';
+            hideMessage();
+            hideJsonError();
+            downloadContainer.style.display = 'none';
+            submitJsonBtn.disabled = true;
+            uploadJsonBtn.disabled = true;
+            editorFileUpload.disabled = true;
+            loadExampleBtn.disabled = true;
+            viewSchemaBtn.disabled = true;
+            submitJsonBtnText.style.display = 'none';
+            submitJsonBtnLoader.style.display = 'flex';
+            progressContainer.style.display = 'block';
+            
+            // Reset progress steps
+            resetProgressSteps();
+            activateStep('step-upload');
+            
+            try {
+                showMessage('Uploading JSON...', 'info');
+                activateStep('step-upload');
+                
+                const uploadResponse = await fetch('/upload-json', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        ...jsonData,
+                        'g-recaptcha-response': recaptchaResponse
+                    })
+                });
+                
+                let uploadData;
+                const contentType = uploadResponse.headers.get('content-type');
+                if (contentType && contentType.includes('application/json')) {
+                    try {
+                        uploadData = await uploadResponse.json();
+                    } catch (jsonError) {
+                        throw new Error('Server returned invalid JSON response.');
+                    }
+                } else {
+                    const text = await uploadResponse.text();
+                    throw new Error(`Unexpected response format: ${text.substring(0, 200)}`);
+                }
+                
+                if (!uploadResponse.ok || !uploadData.success) {
+                    const errorMsg = uploadData.error || uploadData.message || 'Failed to upload JSON';
+                    showMessage(errorMsg, 'error');
+                    resetProgressSteps();
+                    enableInputControls();
+                    submitJsonBtn.disabled = false;
+                    submitJsonBtnText.style.display = 'inline';
+                    submitJsonBtnLoader.style.display = 'none';
+                    // Reset reCAPTCHA on error
+                    if (typeof grecaptcha !== 'undefined') {
+                        const widgetId = recaptchaWidgetIds.json;
+                        if (widgetId !== null) {
+                            grecaptcha.reset(widgetId);
+                        } else {
+                            grecaptcha.reset();
+                        }
+                    }
+                    return;
+                }
+                
+                const jobId = uploadData.job_id;
+                if (!jobId) {
+                    throw new Error('No job ID received from server');
+                }
+                
+                showMessage('JSON uploaded. Processing in background...', 'info');
+                activateStep('step-process');
+                
+                // Poll for status
+                await pollJobStatus(jobId);
+                
+            } catch (error) {
+                let errorMessage = 'An error occurred during processing';
+                if (error.message.includes('Failed to fetch') || error.message.includes('NetworkError')) {
+                    errorMessage = 'Network error: Unable to connect to the server. Please check your connection and try again.';
+                } else {
+                    errorMessage = 'Error: ' + error.message;
+                }
+                
+                showMessage(errorMessage, 'error');
+                resetProgressSteps();
+                enableInputControls();
+                // Reset reCAPTCHA on error
+                if (typeof grecaptcha !== 'undefined') {
+                    const widgetId = recaptchaWidgetIds.json;
+                    if (widgetId !== null) {
+                        grecaptcha.reset(widgetId);
+                    } else {
+                        grecaptcha.reset();
+                    }
+                }
+            } finally {
+                submitJsonBtn.disabled = false;
+                submitJsonBtnText.style.display = 'inline';
+                submitJsonBtnLoader.style.display = 'none';
+            }
+        });
+        
+        async function pollJobStatus(jobId) {
+            const maxAttempts = 3600; // Poll for up to 1 hour (1 second intervals)
+            let attempts = 0;
+            let pollInterval;
+            
+            return new Promise((resolve, reject) => {
+                pollInterval = setInterval(async () => {
+                    attempts++;
+                    
+                    if (attempts > maxAttempts) {
+                        clearInterval(pollInterval);
+                        showMessage('Processing is taking longer than expected. Please refresh the page to check status.', 'error');
+                        reject(new Error('Polling timeout'));
+                        return;
+                    }
+                    
+                    try {
+                        const response = await fetch(`/status/${jobId}`);
+                        
+                        let data;
+                        const contentType = response.headers.get('content-type');
+                        if (contentType && contentType.includes('application/json')) {
+                            try {
+                                data = await response.json();
+                            } catch (jsonError) {
+                                clearInterval(pollInterval);
+                                showMessage('Invalid response from server', 'error');
+                                resetProgressSteps();
+                                reject(new Error('Invalid JSON response'));
+                                return;
+                            }
+                        } else {
+                            clearInterval(pollInterval);
+                            showMessage('Unexpected response format from server', 'error');
+                            resetProgressSteps();
+                            reject(new Error('Non-JSON response'));
+                            return;
+                        }
+                        
+                        if (!response.ok || !data.success) {
+                            clearInterval(pollInterval);
+                            const errorMsg = data.error || data.message || 'Failed to get job status';
+                            showMessage(errorMsg, 'error');
+                            resetProgressSteps();
+                            reject(new Error(errorMsg));
+                            return;
+                        }
+                        
+                        // Update progress based on status
+                        const status = data.status;
+                        if (status === 'processing') {
+                            activateStep('step-process');
+                        } else if (status === 'generating') {
+                            activateStep('step-generate');
+                        } else if (status === 'completed') {
+                            clearInterval(pollInterval);
+                            activateStep('step-complete');
+                            showMessage(data.message || 'Files generated successfully!', 'success');
+
+                            // Wire per-job download links
+                            const bundleLink = document.getElementById('download-bundle-link');
+                            if (bundleLink) {
+                                bundleLink.href = `/download/${jobId}/bundle.zip`;
+                                downloadContainer.style.display = 'block';
+
+                                // Ensure log generator section is visible and enabled
+                                currentJobId = jobId;
+                                enableLogGenerator(jobId);
+
+                                // Collapse the input that produced this run so the
+                                // outputs get the space, then bring them into view.
+                                if (lastSubmittedInput) collapseInput(lastSubmittedInput);
+                                setTimeout(() => {
+                                    downloadContainer.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                                }, 120);
+                            } else {
+                                downloadContainer.style.display = 'none';
+                            }
+                            resolve(data);
+                        } else if (status === 'failed') {
+                            clearInterval(pollInterval);
+                            const errorMsg = data.error || 'Processing failed';
+                            showMessage(friendlyError(errorMsg), 'error');
+                            resetProgressSteps();
+                            reject(new Error(errorMsg));
+                        }
+                        
+                    } catch (error) {
+                        clearInterval(pollInterval);
+                        showMessage('Error checking job status: ' + error.message, 'error');
+                        reject(error);
+                    }
+                }, 1000);
+            });
+        }
+        
+        // ===== Toast notification system =====
+        // success/info/warning auto-dismiss (pause on hover/focus); error persists until dismissed.
+        const TOAST_DURATIONS = { success: 4000, info: 5000, warning: 8000, error: 0 };
+        const TOAST_MAX_VISIBLE = 4;
+        const TOAST_ICONS = {
+            success: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"></polyline></svg>',
+            info:    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="11" x2="12" y2="16"></line><circle cx="12" cy="7.5" r="0.5" fill="currentColor"></circle></svg>',
+            warning: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="8" x2="12" y2="13"></line><circle cx="12" cy="17" r="0.5" fill="currentColor"></circle></svg>',
+            error:   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>'
+        };
+
+        function coerceMessageText(message) {
+            let text = message;
+            if (typeof message === 'object' && message !== null) {
+                text = message.error || message.message || JSON.stringify(message);
+                if (typeof text === 'string' && (text.startsWith('{') || text.startsWith('['))) {
+                    text = 'An error occurred. Please try again or contact support.';
+                }
+            }
+            return String(text);
+        }
+
+        function dismissToast(toast) {
+            if (!toast || toast.dataset.dismissing === '1') return;
+            toast.dataset.dismissing = '1';
+            if (toast._timer) clearTimeout(toast._timer);
+            toast.classList.add('toast--out');
+            const remove = () => toast.remove();
+            toast.addEventListener('animationend', remove, { once: true });
+            setTimeout(remove, 400); // fallback if animation doesn't fire
+        }
+
+        // showMessage(message, type='info', durationOverrideMs)
+        function showMessage(message, type = 'info', durationOverride) {
+            const intent = TOAST_DURATIONS.hasOwnProperty(type) ? type : 'info';
+            const text = coerceMessageText(message);
+            const duration = (durationOverride !== undefined) ? durationOverride : TOAST_DURATIONS[intent];
+
+            const toast = document.createElement('div');
+            toast.className = `toast toast--${intent}`;
+            toast.setAttribute('role', 'status');
+            toast.setAttribute('aria-atomic', 'true');
+
+            const icon = document.createElement('div');
+            icon.className = 'toast__icon';
+            icon.innerHTML = TOAST_ICONS[intent] || TOAST_ICONS.info;
+
+            const msg = document.createElement('div');
+            msg.className = 'toast__msg';
+            msg.textContent = text;
+
+            const close = document.createElement('button');
+            close.type = 'button';
+            close.className = 'toast__close';
+            close.setAttribute('aria-label', 'Dismiss notification');
+            close.innerHTML = '&times;';
+            close.addEventListener('click', () => dismissToast(toast));
+
+            toast.appendChild(icon);
+            toast.appendChild(msg);
+            toast.appendChild(close);
+
+            if (duration > 0) {
+                const progress = document.createElement('div');
+                progress.className = 'toast__progress';
+                progress.style.animationDuration = `${duration}ms`;
+                toast.appendChild(progress);
+
+                let remaining = duration;
+                let startedAt = Date.now();
+                const startTimer = () => {
+                    startedAt = Date.now();
+                    toast._timer = setTimeout(() => dismissToast(toast), remaining);
+                    progress.style.animationPlayState = 'running';
+                };
+                const pauseTimer = () => {
+                    if (toast._timer) clearTimeout(toast._timer);
+                    remaining -= (Date.now() - startedAt);
+                    progress.style.animationPlayState = 'paused';
+                };
+                toast.addEventListener('mouseenter', pauseTimer);
+                toast.addEventListener('focusin', pauseTimer);
+                toast.addEventListener('mouseleave', startTimer);
+                toast.addEventListener('focusout', startTimer);
+                startTimer();
+            }
+
+            // Newest on top
+            toastContainer.insertBefore(toast, toastContainer.firstChild);
+
+            // Cap visible toasts (drop oldest = last child)
+            while (toastContainer.children.length > TOAST_MAX_VISIBLE) {
+                dismissToast(toastContainer.lastElementChild);
+            }
+        }
+
+        function hideMessage() {
+            Array.from(toastContainer.children).forEach(dismissToast);
+        }
+
+        // Map raw backend errors to friendly, actionable copy
+        function friendlyError(message) {
+            const raw = (typeof message === 'string')
+                ? message
+                : (message && (message.error || message.message)) || String(message || '');
+            if (/GEMINI_API_KEY/i.test(raw)) {
+                return "Multimodal processing isn't configured on this server. Use Standard Input, or contact the administrator.";
+            }
+            if (/pipeline failed|unexpected error|processing failed/i.test(raw)) {
+                return raw + ' — check your input against the schema (View Schema or the Help & Guide tab).';
+            }
+            return raw;
+        }
+        
+        function resetProgressSteps() {
+            document.querySelectorAll('.step').forEach(step => {
+                step.classList.remove('active', 'completed');
+            });
+        }
+        
+        function activateStep(stepId) {
+            const step = document.getElementById(stepId);
+            if (step) {
+                const allSteps = document.querySelectorAll('.step');
+                allSteps.forEach(s => {
+                    if (s.id === stepId) {
+                        s.classList.add('active');
+                    } else if (s.id !== stepId && !s.classList.contains('completed')) {
+                        const currentIndex = Array.from(allSteps).indexOf(s);
+                        const activeIndex = Array.from(allSteps).indexOf(step);
+                        if (currentIndex < activeIndex) {
+                            s.classList.add('completed');
+                            s.classList.remove('active');
+                        }
+                    }
+                });
+            }
+        }
+
+        // Multimodal form handling
+        const mmForm = document.getElementById('multimodal-form');
+        const zipInput = document.getElementById('zip-input');
+        const zipName = document.getElementById('zip-name');
+        const minJsonLoadExampleBtn = document.getElementById('min-json-load-example-btn');
+        const minJsonUploadBtn = document.getElementById('min-json-upload-btn');
+        const minJsonFileUpload = document.getElementById('min-json-file-upload');
+        
+        // Load Example for Minimal JSON
+        if (minJsonLoadExampleBtn) {
+            minJsonLoadExampleBtn.addEventListener('click', () => {
+                if (minMonacoEditor) {
+                    const minimalExample = {
+                        "$schema": "https://abacsim.pythonanywhere.com/schema.json",
+                        "subject_size": 20,
+                        "object_size": 15,
+                        "environment_size": 5,
+                        "permit_rules_count": 5,
+                        "deny_rules_count": 3
+                    };
+                    minMonacoEditor.setValue(JSON.stringify(minimalExample, null, 4));
+                    hideMinJsonError();
+                    setTimeout(() => {
+                        minMonacoEditor.getAction('editor.action.formatDocument').run().catch(() => {});
+                    }, 100);
+                }
+            });
+        }
+
+        // Upload JSON into Minimal Editor
+        if (minJsonUploadBtn && minJsonFileUpload) {
+            minJsonUploadBtn.addEventListener('click', () => {
+                minJsonFileUpload.click();
+            });
+
+            minJsonFileUpload.addEventListener('change', (e) => {
+                const file = e.target.files[0];
+                if (!file) return;
+
+                const reader = new FileReader();
+                reader.onload = function(e) {
+                    const content = e.target.result;
+                    if (minMonacoEditor) {
+                        minMonacoEditor.setValue(content);
+                        // Attempt to format
+                        setTimeout(() => {
+                            minMonacoEditor.getAction('editor.action.formatDocument').run().catch(() => {});
+                        }, 100);
+                        hideMinJsonError();
+                        showMessage('File loaded into configuration editor', 'success');
+                    }
+                };
+                reader.onerror = function() {
+                    showMessage('Error reading file', 'error');
+                };
+                reader.readAsText(file);
+                
+                // Reset input
+                minJsonFileUpload.value = '';
+            });
+        }
+        
+        // Helper to setup file input listeners
+        function setupFileInput(input, nameDisplay, label, allowedExt) {
+            if (!input || !label) return;
+            
+            input.addEventListener('change', function(e) {
+                const file = e.target.files[0];
+                if (file) {
+                    nameDisplay.textContent = file.name;
+                    nameDisplay.classList.add('has-file');
+                    hideMessage();
+                } else {
+                    nameDisplay.textContent = nameDisplay.getAttribute('data-default') || 'Choose file';
+                    nameDisplay.classList.remove('has-file');
+                }
+            });
+            
+            if (!nameDisplay.getAttribute('data-default')) {
+                nameDisplay.setAttribute('data-default', nameDisplay.textContent);
+            }
+
+            const preventDefaults = (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+            };
+
+            ['dragenter', 'dragover', 'dragleave', 'drop'].forEach(eventName => {
+                label.addEventListener(eventName, preventDefaults, false);
+            });
+
+            ['dragenter', 'dragover'].forEach(eventName => {
+                label.addEventListener(eventName, () => label.classList.add('dragover'), false);
+            });
+
+            ['dragleave', 'drop'].forEach(eventName => {
+                label.addEventListener(eventName, () => label.classList.remove('dragover'), false);
+            });
+
+            label.addEventListener('drop', (e) => {
+                const files = e.dataTransfer?.files;
+                if (!files || files.length === 0) return;
+
+                const file = files[0];
+                if (!file.name.toLowerCase().endsWith(allowedExt)) {
+                    showMessage(`Please drop a ${allowedExt} file`, 'warning');
+                    return;
+                }
+
+                try {
+                    const dt = new DataTransfer();
+                    dt.items.add(file);
+                    input.files = dt.files;
+                    const event = new Event('change');
+                    input.dispatchEvent(event);
+                } catch (err) {}
+            }, false);
+        }
+
+        setupFileInput(zipInput, zipName, document.querySelector('#zip-wrapper .file-label'), '.zip');
+
+        if (mmForm) {
+            mmForm.addEventListener('submit', async function(e) {
+                e.preventDefault();
+                
+                const zipFile = zipInput.files[0];
+                const minJsonText = minMonacoEditor ? minMonacoEditor.getValue().trim() : '';
+                
+                if (!zipFile) { showMessage('Please select a ZIP file', 'warning'); return; }
+                if (!zipFile.name.toLowerCase().endsWith('.zip')) { showMessage('Invalid ZIP file', 'warning'); return; }
+                
+                if (!minJsonText) {
+                    showMessage('Please provide the Minimal JSON configuration', 'warning');
+                    return;
+                }
+
+                let minJsonBlob;
+                try {
+                    const parsed = JSON.parse(minJsonText);
+                    minJsonBlob = new Blob([JSON.stringify(parsed, null, 4)], { type: 'application/json' });
+                } catch (e) {
+                    showMinJsonError('Invalid JSON: ' + e.message);
+                    showMessage('Invalid JSON in configuration. Please check syntax.', 'warning');
+                    return;
+                }
+                
+                if (typeof grecaptcha === 'undefined') {
+                    showMessage('reCAPTCHA is not loaded. Please refresh the page.', 'error');
+                    return;
+                }
+                const recaptchaWidgetId = recaptchaWidgetIds.multimodal;
+                const recaptchaResponse = recaptchaWidgetId !== null 
+                    ? grecaptcha.getResponse(recaptchaWidgetId) 
+                    : grecaptcha.getResponse();
+                
+                if (!recaptchaResponse) {
+                    showMessage('Please complete the reCAPTCHA verification', 'warning');
+                    return;
+                }
+
+                lastSubmittedInput = 'multimodal';
+                hideMessage();
+                hideMinJsonError();
+                downloadContainer.style.display = 'none';
+                const btn = document.getElementById('submit-multimodal-btn');
+                const btnText = btn.querySelector('.btn-text');
+                const btnLoader = btn.querySelector('.btn-loader');
+                const minJsonUploadBtn = document.getElementById('min-json-upload-btn');
+                const minJsonLoadExampleBtn = document.getElementById('min-json-load-example-btn');
+                
+                
+                btn.disabled = true;
+                minJsonUploadBtn.disabled = true;
+                minJsonLoadExampleBtn.disabled = true;
+                zipInput.disabled = true;
+                btnText.style.display = 'none';
+                btnLoader.style.display = 'flex';
+                progressContainer.style.display = 'block';
+                resetProgressSteps();
+                activateStep('step-upload');
+
+                const formData = new FormData();
+                formData.append('zip_file', zipFile);
+                formData.append('json_file', minJsonBlob, 'minimal_config.json');
+                formData.append('g-recaptcha-response', recaptchaResponse);
+
+                try {
+                    showMessage('Uploading files...', 'info');
+                    const uploadResponse = await fetch('/upload-multimodal', {
+                        method: 'POST',
+                        body: formData
+                    });
+                    
+                    let uploadData;
+                    const contentType = uploadResponse.headers.get('content-type');
+                    if (contentType && contentType.includes('application/json')) {
+                        uploadData = await uploadResponse.json();
+                    } else {
+                        const text = await uploadResponse.text();
+                        throw new Error(`Unexpected response: ${text.substring(0, 100)}...`);
+                    }
+
+                    if (!uploadResponse.ok || !uploadData.success) {
+                        throw new Error(uploadData.error || uploadData.message || 'Upload failed');
+                    }
+
+                    const jobId = uploadData.job_id;
+                    showMessage('Files uploaded. Processing...', 'info');
+                    activateStep('step-process');
+                    await pollJobStatus(jobId);
+
+                } catch (error) {
+                    showMessage(friendlyError(error.message || 'An error occurred'), 'error');
+                    resetProgressSteps();
+                    enableInputControls();
+                    if (typeof grecaptcha !== 'undefined' && recaptchaWidgetIds.multimodal !== null) {
+                        grecaptcha.reset(recaptchaWidgetIds.multimodal);
+                    }
+                } finally {
+                    btn.disabled = false;
+                    minJsonUploadBtn.disabled = false;
+                    minJsonLoadExampleBtn.disabled = false;
+                    zipInput.disabled = false;
+                    btnText.style.display = 'inline';
+                    btnLoader.style.display = 'none';
+                }
+            });
+        }
+
+
+        // Log Generator Section
+        const generateLogsBtn = document.getElementById('generate-logs-btn');
+        const numLogsInput = document.getElementById('num-logs');
+        const allowPercentageInput = document.getElementById('allow-percentage');
+        const logGenTabBtn = document.getElementById('log-gen-tab-btn');
+        let currentJobId = null;
+
+        const logGenEmptyState = document.getElementById('log-gen-empty-state');
+
+        // Initialize log generator as disabled
+        function disableLogGenerator() {
+            if (generateLogsBtn) generateLogsBtn.disabled = true;
+            if (numLogsInput) numLogsInput.disabled = true;
+            if (allowPercentageInput) allowPercentageInput.disabled = true;
+            if (logGenTabBtn) {
+                logGenTabBtn.disabled = true;
+                logGenTabBtn.title = 'Available after a simulation completes';
+            }
+            if (logGenEmptyState) logGenEmptyState.style.display = 'block';
+        }
+
+        function enableLogGenerator(jobId) {
+            if (generateLogsBtn) generateLogsBtn.disabled = false;
+            if (numLogsInput) numLogsInput.disabled = false;
+            if (allowPercentageInput) allowPercentageInput.disabled = false;
+            if (logGenTabBtn) {
+                logGenTabBtn.disabled = false;
+                logGenTabBtn.removeAttribute('title');
+            }
+            if (logGenEmptyState) logGenEmptyState.style.display = 'none';
+        }
+
+        // Disable on load
+        disableLogGenerator();
+
+        // Also re-enable input controls after generation completes
+        function enableInputControls() {
+            submitJsonBtn.disabled = false;
+            uploadJsonBtn.disabled = false;
+            editorFileUpload.disabled = false;
+            loadExampleBtn.disabled = false;
+            viewSchemaBtn.disabled = false;
+        }
+
+        // ===== Collapse-on-success: free up space for the outputs =====
+        let lastSubmittedInput = null; // 'editor' | 'multimodal'
+
+        function collapseInput(which) {
+            if (which === 'editor') {
+                document.querySelector('#editor-tab .editor-wrapper').classList.add('is-collapsed');
+                document.getElementById('editor-collapsed-bar').style.display = 'flex';
+            } else if (which === 'multimodal') {
+                document.getElementById('multimodal-form').classList.add('is-collapsed');
+                document.getElementById('multimodal-collapsed-bar').style.display = 'flex';
+            }
+        }
+
+        function expandInput(which) {
+            if (which === 'editor') {
+                document.querySelector('#editor-tab .editor-wrapper').classList.remove('is-collapsed');
+                document.getElementById('editor-collapsed-bar').style.display = 'none';
+                if (monacoEditor) setTimeout(() => monacoEditor.layout(), 10);
+            } else if (which === 'multimodal') {
+                document.getElementById('multimodal-form').classList.remove('is-collapsed');
+                document.getElementById('multimodal-collapsed-bar').style.display = 'none';
+                if (minMonacoEditor) setTimeout(() => minMonacoEditor.layout(), 10);
+            }
+        }
+
+        document.querySelectorAll('.edit-config-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const bar = btn.closest('.input-collapsed-bar');
+                const which = (bar && bar.id === 'multimodal-collapsed-bar') ? 'multimodal' : 'editor';
+                expandInput(which);
+            });
+        });
+
+        // Keep the shared progress/download blocks contextual to the input tabs.
+        let savedOutputDisplay = null;
+        function updateOutputsVisibilityForTab(targetTab) {
+            const isInput = (targetTab === 'editor' || targetTab === 'multimodal');
+            if (!isInput) {
+                if (savedOutputDisplay === null) {
+                    savedOutputDisplay = {
+                        progress: progressContainer.style.display,
+                        download: downloadContainer.style.display
+                    };
+                }
+                progressContainer.style.display = 'none';
+                downloadContainer.style.display = 'none';
+            } else if (savedOutputDisplay !== null) {
+                progressContainer.style.display = savedOutputDisplay.progress;
+                downloadContainer.style.display = savedOutputDisplay.download;
+                savedOutputDisplay = null;
+            }
+        }
+
+        // Track current job ID from download links
+        const downloadBundleLink = document.getElementById('download-bundle-link');
+        if (downloadBundleLink) {
+            const observer = new MutationObserver((mutations) => {
+                mutations.forEach((mutation) => {
+                    if (mutation.type === 'attributes' && mutation.attributeName === 'href') {
+                        const href = downloadBundleLink.getAttribute('href');
+                        if (href && href.includes('/download/')) {
+                            currentJobId = href.match(/\/download\/([^/]+)/)?.[1];
+                            enableLogGenerator(currentJobId);
+                        }
+                    }
+                });
+            });
+            observer.observe(downloadBundleLink, { attributes: true });
+        }
+
+        generateLogsBtn.addEventListener('click', async () => {
+            if (!currentJobId) {
+                showLogMessage('Job ID not found. Please process data first.', 'warning');
+                return;
+            }
+
+            const numLogs = parseInt(numLogsInput.value);
+            const allowPercentage = parseFloat(allowPercentageInput.value);
+
+            // Validate inputs
+            if (isNaN(numLogs) || numLogs <= 0) {
+                showLogMessage('Number of logs must be a positive integer', 'warning');
+                return;
+            }
+
+            if (isNaN(allowPercentage) || allowPercentage < 0 || allowPercentage >= 100) {
+                showLogMessage('Allow percentage must be between 0 and 99.9', 'warning');
+                return;
+            }
+
+            // Disable button and show loading state
+            generateLogsBtn.disabled = true;
+            const btnText = generateLogsBtn.querySelector('.btn-text');
+            const btnLoader = generateLogsBtn.querySelector('.btn-loader');
+            btnText.style.display = 'none';
+            btnLoader.style.display = 'flex';
+
+            try {
+                showLogMessage(`Generating ${numLogs} logs with ${allowPercentage}% permit rate...`, 'info');
+
+                const response = await fetch(`/generate-logs/${currentJobId}`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        num_logs: numLogs,
+                        allow_percentage: allowPercentage
+                    })
+                });
+
+                if (!response.ok) {
+                    let errorMsg = 'Failed to generate logs';
+                    try {
+                        const errorData = await response.json();
+                        errorMsg = errorData.error || errorMsg;
+                    } catch (e) {
+                        errorMsg = `HTTP ${response.status}: ${response.statusText}`;
+                    }
+                    showLogMessage(errorMsg, 'error');
+                    return;
+                }
+
+                // Download the CSV file
+                const blob = await response.blob();
+                const url = window.URL.createObjectURL(blob);
+                const link = document.createElement('a');
+                link.href = url;
+                link.download = 'logs.csv';
+                document.body.appendChild(link);
+                link.click();
+                document.body.removeChild(link);
+                window.URL.revokeObjectURL(url);
+
+                showLogMessage('✓ Logs generated and downloaded successfully!', 'success');
+
+            } catch (error) {
+                showLogMessage('Error: ' + error.message, 'error');
+            } finally {
+                generateLogsBtn.disabled = false;
+                btnText.style.display = 'inline';
+                btnLoader.style.display = 'none';
+            }
+        });
+
+        // Log generator messages share the global toast system
+        function showLogMessage(message, type) {
+            showMessage(message, type);
+        }
+    </script>
+</body>
+</html>
